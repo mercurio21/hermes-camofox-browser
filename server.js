@@ -1182,6 +1182,13 @@ async function launchBrowserInstance() {
         // Headed only when there is a display to draw on: our Xvfb, or the explicit/desktop display.
         // If the Xvfb failed to start, fall back to headless exactly as before this change.
         headless: displayPlan.useVirtualDisplay ? !useVirtualDisplay : displayPlan.headless,
+        // Software rendering when no GPU is present (CAMOFOX_DISABLE_HW_ACCEL=1).
+        firefox_user_prefs: CONFIG.disableHwAccel ? {
+          'gfx.webrender.software': true,
+          'layers.acceleration.disabled': true,
+        } : undefined,
+        // Fixed window size (CAMOFOX_WINDOW) so the browser fits the desktop instead of a random size.
+        window: CONFIG.windowSize || undefined,
         os: hostOS,
         humanize: true,
         enable_cache: true,
