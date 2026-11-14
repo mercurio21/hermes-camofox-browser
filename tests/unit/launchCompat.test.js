@@ -75,9 +75,21 @@ describe('launch compatibility source contract', () => {
       'async function ensureBrowser()'
     );
 
-    expect(launch).toContain("const useDesktopWindow = CONFIG.interactiveMode === 'desktop'");
-    expect(launch).toContain("if (os.platform() === 'linux' && !useDesktopWindow)");
-    expect(launch).toContain('headless: useVirtualDisplay ? false : !useDesktopWindow');
+    // The display decision lives in lib/display-plan.js (unit-tested); the launch must consume it.
+    expect(launch).toContain('resolveDisplayPlan({');
+    expect(launch).toContain('if (displayPlan.useVirtualDisplay)');
+    expect(launch).toContain('headless: displayPlan.useVirtualDisplay ? !useVirtualDisplay : displayPlan.headless');
+    expect(serverSource).toContain("import { resolveDisplayPlan } from './lib/display-plan.js'");
+  });
+
+  test('an explicit display is never handed to camoufox as virtual_display', () => {
+    const launch = sourceBetween(
+      'async function launchBrowserInstance()',
+      'async function ensureBrowser()'
+    );
+
+    expect(launch).toContain('virtual_display: useVirtualDisplay ? vdDisplay : undefined');
+    expect(launch).toContain('env: nativeDisplay ? { ...process.env, DISPLAY: nativeDisplay } : undefined');
   });
 
   test('falls back when optional GeoIP setup is unavailable', () => {

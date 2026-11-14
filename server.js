@@ -54,6 +54,7 @@ import { mountDocs } from './lib/openapi.js';
 import { initSentry, captureException as sentryCaptureException, setupExpressErrorHandler as setupSentryErrorHandler, flush as sentryFlush } from './lib/sentry.js';
 import { prepareExternalCamoufoxExecutable } from './lib/camoufox-executable.js';
 import { createVirtualDisplayRegistry } from './lib/plugin-capabilities.js';
+import { resolveDisplayPlan } from './lib/display-plan.js';
 import { killProcessIds } from './lib/browser-processes.js';
 import { snapshotOwnedBrowserProcesses, survivingOwnedBrowserProcesses, profilePathsFromProcessSnapshot } from './lib/process-ownership.js';
 import { killWindowsProcessTree, refreshWindowsProcesses } from './lib/windows-processes.js';
@@ -1135,10 +1136,14 @@ async function launchBrowserInstance() {
 
     let localVirtualDisplay = null;
     let vdDisplay = undefined;
-    const useDesktopWindow = CONFIG.interactiveMode === 'desktop';
+    const displayPlan = resolveDisplayPlan({
+      platform: os.platform(),
+      interactiveMode: CONFIG.interactiveMode,
+      explicitDisplay: CONFIG.explicitDisplay,
+    });
     let candidateBrowser = null;
     try {
-      if (os.platform() === 'linux' && !useDesktopWindow) {
+      if (displayPlan.useVirtualDisplay) {
         localVirtualDisplay = virtualDisplayRegistry.create();
         vdDisplay = await localVirtualDisplay.get();
         log('info', 'xvfb virtual display started', { display: vdDisplay, attempt });
@@ -1148,7 +1153,11 @@ async function launchBrowserInstance() {
       localVirtualDisplay = null;
     }
 
+    // An explicit display is a real X server we do not own: never pass virtual_display (camoufox-js
+    // would then override DISPLAY with a process it started) and never start our own Xvfb for it.
     const useVirtualDisplay = !!vdDisplay;
+    const nativeDisplay = displayPlan.display;
+    if (nativeDisplay) log('info', 'camoufox native display', { display: nativeDisplay, attempt });
     log('info', 'launching camoufox', {
       hostOS,
       attempt,
@@ -1170,14 +1179,18 @@ async function launchBrowserInstance() {
       }
       const options = await buildLaunchOptionsWithGeoipFallback({
         executable_path: externalCamoufox?.executablePath,
-        headless: useVirtualDisplay ? false : !useDesktopWindow,
+        // Headed only when there is a display to draw on: our Xvfb, or the explicit/desktop display.
+        // If the Xvfb failed to start, fall back to headless exactly as before this change.
+        headless: displayPlan.useVirtualDisplay ? !useVirtualDisplay : displayPlan.headless,
         os: hostOS,
         humanize: true,
         enable_cache: true,
         proxy: launchProxy,
         geoip: !!launchProxy,
         locale: launchLocale({ hasProxy: !!proxyPool, directIdentity: CONFIG.directIdentity }),
-        virtual_display: vdDisplay,
+        virtual_display: useVirtualDisplay ? vdDisplay : undefined,
+        // Explicit display: pass DISPLAY to the browser through a copy of the env, never by mutating process.env.
+        env: nativeDisplay ? { ...process.env, DISPLAY: nativeDisplay } : undefined,
         exclude_addons: CONFIG.disableDefaultAddons ? ['UBO'] : undefined,
       }, {
         attempt,
