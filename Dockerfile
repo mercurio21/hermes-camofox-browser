@@ -44,6 +44,8 @@ RUN apt-get update && apt-get install -y \
     libgbm1 \
     # Xvfb virtual display -- runs Camoufox as if on a real desktop (better anti-detection)
     xvfb \
+    xdotool \
+    wmctrl \
     # Fonts
     fonts-liberation \
     fonts-noto-color-emoji \

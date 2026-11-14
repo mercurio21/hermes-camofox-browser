@@ -55,6 +55,36 @@ import { initSentry, captureException as sentryCaptureException, setupExpressErr
 import { prepareExternalCamoufoxExecutable } from './lib/camoufox-executable.js';
 import { createVirtualDisplayRegistry } from './lib/plugin-capabilities.js';
 import { resolveDisplayPlan } from './lib/display-plan.js';
+import { maximizeArgs, shouldMaximize } from './lib/maximize-window.js';
+import { execFile } from 'node:child_process';
+
+// Maximize the Camoufox window on the native desktop once per browser run.
+// Best effort: a WM/xdotool failure must never break a page open.
+let windowMaximized = false;
+function maximizeBrowserWindowOnce() {
+  if (windowMaximized) return;
+  const plan = {
+    platform: os.platform(),
+    interactiveMode: CONFIG.interactiveMode,
+    explicitDisplay: CONFIG.explicitDisplay,
+  };
+  if (!shouldMaximize(plan)) return;
+  windowMaximized = true;
+  execFile('xdotool', ['search', '--class', 'camoufox'], { env: { ...process.env, DISPLAY: CONFIG.explicitDisplay } }, (err, stdout) => {
+    if (err) { windowMaximized = false; return; }
+    const ids = stdout.split('\n').map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n) && n > 0);
+    for (const id of ids) {
+      // Skip Camoufox's 10x10 helper windows; maximize only the real browser window.
+      execFile('xdotool', ['getwindowgeometry', String(id)], { env: { ...process.env, DISPLAY: CONFIG.explicitDisplay } }, (gErr, geo) => {
+        if (gErr) return;
+        const m = /Geometry:\s*(\d+)x(\d+)/.exec(geo);
+        if (!m || Number(m[1]) <= 100 || Number(m[2]) <= 100) return;
+        execFile('wmctrl', maximizeArgs(id), { env: { ...process.env, DISPLAY: CONFIG.explicitDisplay } }, () => {});
+      });
+    }
+  });
+}
+
 import { killProcessIds } from './lib/browser-processes.js';
 import { snapshotOwnedBrowserProcesses, survivingOwnedBrowserProcesses, profilePathsFromProcessSnapshot } from './lib/process-ownership.js';
 import { killWindowsProcessTree, refreshWindowsProcesses } from './lib/windows-processes.js';
@@ -1463,6 +1493,7 @@ async function createLeasedPage(session) {
   const lease = acquirePageLease(session);
   try {
     const page = setLeasedPage(lease, await session.context.newPage());
+    maximizeBrowserWindowOnce();
     return { page, lease };
   } catch (err) {
     releasePageLease(session, lease);
