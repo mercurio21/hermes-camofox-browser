@@ -2,7 +2,7 @@ name: Build and publish Docker image
 
 # Builds this fork's own Dockerfile (not upstream's Dockerfile.ci, which we
 # deleted) and pushes it to this repo's own GHCR package
-# (ghcr.io/mercurio21/camofox-browser), separate from upstream's
+# (ghcr.io/mercurio21/hermes-camofox-browser), separate from upstream's
 # ghcr.io/jo-inc/camofox-browser. amd64 only: the only place this image runs
 # today is carbon.local (a laptop), not any arm64 host.
 # Add linux/arm64 back to platforms below if that changes.
@@ -40,7 +40,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/mercurio21/camofox-browser:latest
-            ghcr.io/mercurio21/camofox-browser:${{ github.sha }}
+            ghcr.io/mercurio21/hermes-camofox-browser:latest
+            ghcr.io/mercurio21/hermes-camofox-browser:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
