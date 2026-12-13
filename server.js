@@ -936,6 +936,7 @@ function getExternalCamoufoxLaunch() {
 }
 
 async function probeGoogleSearch(candidateBrowser) {
+  if (candidateBrowser.persistent) return { ok: true }; // the one persistent context must never be closed by a probe
   let context = null;
   try {
     context = await candidateBrowser.newContext({
@@ -1153,6 +1154,36 @@ async function buildLaunchOptionsWithGeoipFallback(baseOptions, attemptMeta) {
   }
 }
 
+/**
+ * Single-user mode (CAMOFOX_USER_DATA_DIR): launch Firefox on a persistent profile directory. Playwright only offers
+ * that as launchPersistentContext(), which returns a context, not a browser, so wrap it in the small part of the
+ * Browser API the rest of this file uses. newContext() hands back the one persistent context; contexts are never
+ * closed individually in this mode (see closeContext) because closing the persistent context closes Firefox.
+ */
+async function launchPersistentBrowser(userDataDir, options) {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const ctx = await firefox.launchPersistentContext(userDataDir, { ...options, viewport: null });
+  let closed = false;
+  ctx.on('close', () => { closed = true; });
+  return {
+    persistent: true,
+    newContext: async () => ctx,
+    isConnected: () => !closed,
+    close: () => ctx.close(),
+    process: () => ctx.browser?.()?.process?.(),
+    on: (...a) => ctx.on(...a),
+  };
+}
+
+/** Close a session's context; in single-user mode only its pages (the context IS the profile). */
+async function closeContext(context) {
+  if (CONFIG.userDataDir) {
+    await Promise.all(context.pages().map((pg) => pg.close().catch(() => {})));
+    return;
+  }
+  await context.close();
+}
+
 async function launchBrowserInstance() {
   const hostOS = getHostOS();
   const maxAttempts = proxyPool?.launchRetries ?? 1;
@@ -1246,7 +1277,9 @@ async function launchBrowserInstance() {
       options.handleSIGHUP = false;
       await pluginEvents.emitAsync('browser:launching', { options });
 
-      candidateBrowser = await firefox.launch(options);
+      candidateBrowser = CONFIG.userDataDir
+        ? await launchPersistentBrowser(CONFIG.userDataDir, options)
+        : await firefox.launch(options);
 
       if (proxyPool?.canRotateSessions) {
         const probe = await probeGoogleSearch(candidateBrowser);
@@ -1379,7 +1412,7 @@ async function closeSession(userId, session, {
     }
   }
 
-  await session.context.close().catch(() => {});
+  await closeContext(session.context).catch(() => {});
   sessions.delete(key);
   await pluginEvents.emitAsync('session:destroyed', { userId: key, reason });
 
@@ -7138,12 +7171,12 @@ setInterval(async () => {
     const page = await testContext.newPage();
     await page.goto('about:blank', { timeout: 5000 });
     await page.close();
-    await testContext.close();
+    if (!CONFIG.userDataDir) await testContext.close();
     healthState.lastSuccessfulNav = Date.now();
   } catch (err) {
     failuresTotal.labels('health_probe', 'internal').inc();
     log('warn', 'health probe failed', { error: err.message, timeSinceSuccessMs: timeSinceSuccess });
-    if (testContext) await testContext.close().catch(() => {});
+    if (testContext && !CONFIG.userDataDir) await testContext.close().catch(() => {});
     restartBrowser('health probe failed').catch(() => {});
   }
 }, 60_000);
