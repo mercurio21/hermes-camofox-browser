@@ -40,7 +40,7 @@ jobs:
           mkdir out
           mv /tmp/camofox-vm.tar.gz out/
           cp VERSION out/VERSION
-          cp deploy/hermes-camofox out/hermes-camofox
+          cp deploy/hermes-camofox deploy/install.sh out/
           ls -l out
 
       - name: Publish release
