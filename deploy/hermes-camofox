@@ -10,7 +10,7 @@ while :; do
     set -a; . "$envf"; set +a
     export CAMOFOX_USER_DATA_DIR=/home/ubuntu/.camofox/firefox-profile CAMOFOX_PORT=9377 CAMOFOX_BIND_HOST=127.0.0.1 CAMOFOX_INTERACTIVE=desktop CAMOFOX_X_DISPLAY="$DISPLAY" \
       CAMOFOX_DISABLE_HW_ACCEL=1 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MOZ_ASSUME_USER_NS=0 \
-      BROWSER_IDLE_TIMEOUT_MS=900000 SESSION_TIMEOUT_MS=900000 TAB_INACTIVITY_MS=900000
+      BROWSER_IDLE_TIMEOUT_MS=0 SESSION_TIMEOUT_MS=0 TAB_INACTIVITY_MS=157680000000
     node server.js &
     pid=$!
     while kill -0 $pid 2>/dev/null && [ "$(stat -c %Y "$envf" 2>/dev/null || echo 0)" = "$stamp" ]; do sleep 2; done
