@@ -11,6 +11,22 @@ afterEach(() => {
 });
 
 describe('loadConfig', () => {
+  test('orphan reaper: on by default, off in single-user mode, overridable', () => {
+    delete process.env.CAMOFOX_USER_DATA_DIR;
+    delete process.env.CAMOFOX_ORPHAN_REAPER;
+    expect(loadConfig().orphanReaper).toBe(true);
+
+    process.env.CAMOFOX_USER_DATA_DIR = '/tmp/profile';
+    expect(loadConfig().orphanReaper).toBe(false);
+
+    process.env.CAMOFOX_ORPHAN_REAPER = '1';
+    expect(loadConfig().orphanReaper).toBe(true);
+
+    delete process.env.CAMOFOX_USER_DATA_DIR;
+    process.env.CAMOFOX_ORPHAN_REAPER = '0';
+    expect(loadConfig().orphanReaper).toBe(false);
+  });
+
   test('reads the optional API bind host and forwards it to server subprocesses', () => {
     process.env.CAMOFOX_BIND_HOST = '127.0.0.1';
 

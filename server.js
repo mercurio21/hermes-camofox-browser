@@ -6257,6 +6257,7 @@ setInterval(() => {
 // timeout or were otherwise dropped from tabGroups tracking. Without this, leaked
 // pages starve Firefox of DOM threads and eventually block new tab creation.
 setInterval(() => {
+  if (!CONFIG.orphanReaper) return; // off in single-user mode: pages not in a tab group may be the user's own windows
   let reaped = 0;
   for (const session of sessions.values()) {
     if (session._closing) continue;
