@@ -55,6 +55,7 @@ import { initSentry, captureException as sentryCaptureException, setupExpressErr
 import { prepareExternalCamoufoxExecutable } from './lib/camoufox-executable.js';
 import { createVirtualDisplayRegistry } from './lib/plugin-capabilities.js';
 import { resolveDisplayPlan } from './lib/display-plan.js';
+import { detectDisplaySize } from './lib/display-size.js';
 import { maximizeArgs, shouldMaximize } from './lib/maximize-window.js';
 import { execFile } from 'node:child_process';
 
@@ -1232,6 +1233,9 @@ async function launchBrowserInstance() {
       interactiveMode: CONFIG.interactiveMode,
     });
 
+    // Native display: size the window to the real screen unless CAMOFOX_WINDOW pins it.
+    const launchWindow = CONFIG.windowSize || (nativeDisplay ? await detectDisplaySize(nativeDisplay) : null);
+    if (launchWindow && !CONFIG.windowSize) log('info', 'window sized to display', { display: nativeDisplay, window: launchWindow, attempt });
     try {
       if (CONFIG.disableDefaultAddons) {
         log('info', 'excluding default UBO addon from launch', {
@@ -1248,8 +1252,8 @@ async function launchBrowserInstance() {
           'gfx.webrender.software': true,
           'layers.acceleration.disabled': true,
         } : undefined,
-        // Fixed window size (CAMOFOX_WINDOW) so the browser fits the desktop instead of a random size.
-        window: CONFIG.windowSize || undefined,
+        // Window = CAMOFOX_WINDOW, else the native display's size, so the browser fits the screen instead of a random size.
+        window: launchWindow || undefined,
         os: hostOS,
         humanize: true,
         enable_cache: true,
