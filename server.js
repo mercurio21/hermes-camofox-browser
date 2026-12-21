@@ -4284,41 +4284,65 @@ app.post('/tabs/:tabId/upload', async (req, res) => {
         return false;
       };
 
-      // Strategy 1: an <input type=file> already exists right now (an upload
-      // panel was opened before this call) -> set files directly. setInputFiles
-      // works on hidden inputs and skips the OS dialog entirely.
-      if (await trySetExistingInput()) {
+      let locator = null;
+      if (ref) {
+        locator = refToLocator(tabState.page, ref, tabState.refs);
+        if (!locator) {
+          try {
+            tabState.refs = await refreshTabRefs(tabState, { reason: 'pre_upload', timeoutMs: UPLOAD_REFS_TIMEOUT_MS });
+          } catch (e) { /* proceed without refresh */ }
+          locator = refToLocator(tabState.page, ref, tabState.refs);
+        }
+        if (!locator) {
+          const maxRef = tabState.refs.size > 0 ? `e${tabState.refs.size}` : 'none';
+          throw new StaleRefsError(ref, maxRef, tabState.refs.size);
+        }
+      } else if (selector) {
+        locator = tabState.page.locator(selector).first();
+      }
+
+      // With a trigger the file goes to THAT control, never to the page's first input[type=file]: on a page with
+      // several upload controls (avatar + cover) the first input is usually someone else's. The trigger's own input
+      // (it is one, wraps one, or is a <label> for one) is set directly; otherwise strategy 2 below clicks it.
+      if (locator) {
+        try {
+          const own = await locator.evaluateHandle((el) => {
+            if (el.matches && el.matches('input[type="file"]')) return el;
+            const inner = el.querySelector && el.querySelector('input[type="file"]');
+            if (inner) return inner;
+            return el.control && el.control.type === 'file' ? el.control : null;
+          }, null, { timeout: UPLOAD_FOCUS_TIMEOUT_MS });
+          const input = own.asElement();
+          if (input) {
+            await input.setInputFiles(paths, { timeout: UPLOAD_INPUT_TIMEOUT_MS });
+            attachedVia = 'trigger_input';
+          }
+        } catch (e) {
+          log('info', 'upload: the trigger has no own file input', { error: e.message });
+        }
+      } else if (await trySetExistingInput()) {
+        // Strategy 1 (no trigger): an <input type=file> already exists -> set files directly. setInputFiles works on
+        // hidden inputs and skips the OS dialog entirely.
         attachedVia = 'direct_input';
       }
 
       // Strategy 2: activate the trigger element, then handle EITHER UI path:
-      //   (a) the trigger opens the OS file chooser  -> answer the filechooser;
-      //   (b) the trigger opens an in-app upload panel that mounts a hidden
-      //       <input type=file> a beat later          -> setInputFiles on it.
-      // LinkedIn A/B-tests both behaviors for the same "Photo" control, so we
-      // arm the filechooser listener BEFORE clicking and then race it against
-      // polling for a freshly-mounted input. Whichever resolves first wins.
+      //   (a) the trigger opens the OS file chooser  -> answer the filechooser (it belongs to the input the trigger
+      //       opened, so it is the right one even with several inputs on the page);
+      //   (b) the trigger opens an in-app upload panel that mounts a NEW hidden <input type=file> a beat later
+      //       -> setInputFiles on that new input (inputs present before the click are not candidates).
       if (!attachedVia) {
-        let locator;
-        if (ref) {
-          locator = refToLocator(tabState.page, ref, tabState.refs);
-          if (!locator) {
-            try {
-              tabState.refs = await refreshTabRefs(tabState, { reason: 'pre_upload', timeoutMs: UPLOAD_REFS_TIMEOUT_MS });
-            } catch (e) { /* proceed without refresh */ }
-            locator = refToLocator(tabState.page, ref, tabState.refs);
-          }
-          if (!locator) {
-            const maxRef = tabState.refs.size > 0 ? `e${tabState.refs.size}` : 'none';
-            throw new StaleRefsError(ref, maxRef, tabState.refs.size);
-          }
-        } else if (selector) {
-          locator = tabState.page.locator(selector);
-        } else {
+        if (!locator) {
           const err = new Error('No input[type=file] present and no ref/selector trigger provided.');
           err.statusCode = 400;
           throw err;
         }
+        const seen = await tabState.page.evaluateHandle(() => new Set(document.querySelectorAll('input[type="file"]')));
+        const newInput = async () => {
+          const h = await tabState.page.evaluateHandle(
+            (before) => [...document.querySelectorAll('input[type="file"]')].find((el) => !before.has(el)) || null, seen);
+          return h.asElement();
+        };
 
         // Arm the filechooser listener FIRST (catch a no-quotes rejection so an
         // unfired listener never crashes the handler), then activate the trigger.
@@ -4335,16 +4359,24 @@ app.post('/tabs/:tabId/upload', async (req, res) => {
         // The trigger may surface EITHER UI path (LinkedIn A/B-tests both, and
         // its "Add media" control opens a native chooser AND mounts a hidden
         // panel <input>). We must attach the file EXACTLY ONCE — attaching via
-        // both paths produces a duplicate ("1 of 2") image. So this is a
-        // PREFERENCE order, not a race:
-        //   1. Poll for an in-app <input type=file> and setInputFiles on it
-        //      (the reliable LinkedIn path -> via: panel_input).
-        //   2. Only if no panel input ever mounts, fall back to the native
-        //      chooser if it fired -> via: filechooser.
+        // both paths produces a duplicate ("1 of 2") image. Whichever shows up
+        // first wins: a NEW in-app <input type=file> (via: panel_input) or the
+        // native chooser (via: filechooser); the other is left alone.
         const panelWindow = Math.max(UPLOAD_PANEL_POLL_MS, uploadTimeout - UPLOAD_PANEL_MARGIN_MS);
         const deadline = Date.now() + panelWindow;
-        while (!attachedVia && Date.now() < deadline) {
-          if (await trySetExistingInput()) { attachedVia = 'panel_input'; break; }
+        let chooser = null;
+        fcPromise.then((fc) => { chooser = fc; });
+        while (!attachedVia && !chooser && Date.now() < deadline) {
+          try {
+            const input = await newInput();
+            if (input) {
+              await input.setInputFiles(paths, { timeout: UPLOAD_INPUT_TIMEOUT_MS });
+              attachedVia = 'panel_input';
+              break;
+            }
+          } catch (e) {
+            log('info', 'upload: setInputFiles on the panel input failed', { error: e.message });
+          }
           await tabState.page.waitForTimeout(UPLOAD_PANEL_POLL_MS);
         }
         if (!attachedVia) {

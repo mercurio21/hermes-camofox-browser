@@ -3,6 +3,8 @@
 # browser tools) and publishes DISPLAY/XAUTHORITY in /tmp/hermes-bot-desktop/<profile>/env; wait for it, run camofox
 # against it, and restart camofox whenever the screen is replaced (new Xauthority cookie).
 cd /opt/camofox
+# The upload route only takes files from here (CAMOFOX_UPLOADS_DIR default); a missing dir fails every upload.
+mkdir -p /home/ubuntu/.camofox/uploads
 while :; do
   envf=$(ls -t /tmp/hermes-bot-desktop/*/env 2>/dev/null | head -1 || true)
   if [ -n "$envf" ] && grep -q '^DISPLAY=' "$envf"; then
