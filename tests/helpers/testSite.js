@@ -307,6 +307,31 @@ function createTestApp() {
     `);
   });
 
+  // Several upload controls on one page (avatar first, cover second), like a profile settings page: the file must
+  // reach the control the caller named, not the first input[type=file] on the page.
+  app.get('/upload-many', (req, res) => {
+    res.send(`
+      <!DOCTYPE html>
+      <html><head><title>Upload Many</title></head>
+      <body>
+        <input type="file" id="avatarInput" hidden />
+        <button id="avatarBtn" onclick="document.getElementById('avatarInput').click()">Avatar</button>
+        <input type="file" id="coverInput" hidden />
+        <button id="coverBtn" onclick="document.getElementById('coverInput').click()">Cover</button>
+        <label id="bannerLabel">Banner <input type="file" id="bannerInput" /></label>
+        <button id="panelBtn" onclick="const i=document.createElement('input');i.type='file';i.id='panelInput';i.hidden=true;i.addEventListener('change',e=>{document.getElementById('panel').textContent=e.target.files[0].name});document.body.appendChild(i)">Panel</button>
+        <output id="avatar">none</output><output id="cover">none</output><output id="banner">none</output><output id="panel">none</output>
+        <script>
+          for (const k of ['avatar', 'cover', 'banner']) {
+            document.getElementById(k + 'Input').addEventListener('change', (e) => {
+              document.getElementById(k).textContent = e.target.files[0] ? e.target.files[0].name : 'none';
+            });
+          }
+        </script>
+      </body></html>
+    `);
+  });
+
   app.get('/large-page', (req, res) => {
     const count = parseInt(req.query.count) || 500;
     const items = Array.from({ length: count }, (_, i) =>

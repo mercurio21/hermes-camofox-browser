@@ -48,4 +48,38 @@ describe('Upload', () => {
       await client.cleanup();
     }
   });
+  describe('several upload controls on one page', () => {
+    const outputs = "['avatar','cover','banner','panel'].map(k => k + '=' + document.getElementById(k).textContent).join(' ')";
+
+    test.each([
+      ['a button that clicks its own hidden input', '#coverBtn', 'cover', 'filechooser'],
+      ['a label wrapping its input', '#bannerLabel', 'banner', 'trigger_input'],
+      ['a button that mounts a new panel input', '#panelBtn', 'panel', 'panel_input'],
+    ])('%s gets the file, the avatar does not', async (_, selector, target, via) => {
+      const client = createClient(serverUrl);
+      try {
+        const { tabId } = await client.createTab(`${testSiteUrl}/upload-many`);
+        const result = await client.upload(tabId, { path: uploadFixture, selector });
+        expect(result).toMatchObject({ ok: true, via });
+        const { result: seen } = await client.evaluate(tabId, outputs);
+        expect(seen).toContain(`${target}=upload.txt`);
+        expect(seen).toContain('avatar=none');
+      } finally {
+        await client.cleanup();
+      }
+    });
+
+    test('without a trigger the first input still gets the file (unchanged)', async () => {
+      const client = createClient(serverUrl);
+      try {
+        const { tabId } = await client.createTab(`${testSiteUrl}/upload-many`);
+        const result = await client.upload(tabId, { path: uploadFixture });
+        expect(result).toMatchObject({ ok: true, via: 'direct_input' });
+        const { result: seen } = await client.evaluate(tabId, outputs);
+        expect(seen).toContain('avatar=upload.txt');
+      } finally {
+        await client.cleanup();
+      }
+    });
+  });
 });
