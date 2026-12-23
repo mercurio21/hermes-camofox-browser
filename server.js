@@ -57,6 +57,7 @@ import { createVirtualDisplayRegistry } from './lib/plugin-capabilities.js';
 import { resolveDisplayPlan } from './lib/display-plan.js';
 import { detectDisplaySize } from './lib/display-size.js';
 import { maximizeArgs, shouldMaximize } from './lib/maximize-window.js';
+import { distributionDirFor, ensureTrustedCerts } from './lib/trusted-certs.js';
 import { execFile } from 'node:child_process';
 
 // Maximize the Camoufox window on the native desktop once per browser run.
@@ -1279,6 +1280,13 @@ async function launchBrowserInstance() {
       options.handleSIGTERM = false;
       options.handleSIGINT = false;
       options.handleSIGHUP = false;
+      // Extra trusted CAs (certs/, CAMOFOX_TRUSTED_CERTS_DIR) go into the bundle's policies.json before Firefox starts.
+      try {
+        const certs = ensureTrustedCerts({ distributionDir: distributionDirFor(options.executablePath) });
+        if (certs.changed) log('info', 'trusted CA policy written', { path: certs.path, files: certs.files.length });
+      } catch (err) {
+        log('warn', 'trusted CA policy not written', { error: err.message });
+      }
       await pluginEvents.emitAsync('browser:launching', { options });
 
       candidateBrowser = CONFIG.userDataDir
