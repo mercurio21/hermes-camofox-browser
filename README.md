@@ -657,6 +657,7 @@ Browser behavior can be tuned in `camofox.config.json`:
 | `CAMOFOX_INTERACTIVE` | Interactive browser mode: `desktop` opens a real local Camoufox window; `off` keeps normal headless behavior | `off` |
 | `HANDLER_TIMEOUT_MS` | Max time for any handler | `30000` (30s) |
 | `MAX_CONCURRENT_PER_USER` | Concurrent request cap per user | `3` |
+| `CAMOFOX_TRUSTED_CERTS_DIR` | Directory of extra CA files (`*.crt`/`*.pem`) Firefox must trust; written into the Camoufox bundle's `distribution/policies.json` before each launch. `0` turns it off. See `certs/README.md` | `certs/` (Russian Trusted CA) |
 | `CAMOFOX_ORPHAN_REAPER` | `1`/`0`: close pages that are in no tab group (once a minute). Default on; default off when `CAMOFOX_USER_DATA_DIR` is set, because there it also closes windows the user opened by hand and other sessions' pages | on (off in single-user mode) |
 | `MAX_OLD_SPACE_SIZE` | Node.js V8 heap limit (MB). Unset = no flag, Node sizes the heap from the machine memory | unset |
 | `PROXY_STRATEGY` | Proxy mode: `backconnect` (rotating sticky sessions) or blank (single endpoint) | - |
