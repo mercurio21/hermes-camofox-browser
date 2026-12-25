@@ -4,12 +4,14 @@ name: VM bundle
 # source + production node_modules, as one tarball in a GitHub release.
 #   push to main    -> release "stable"   (what customers' VMs take)
 #   push to develop -> release "latest"   (what our own VMs take, to try it live first)
-# deploy/install.sh on the VM downloads it. The Camoufox browser binary (1.3 GB) is not part of it: it changes rarely and
-# the server fetches it itself (npm run fetch-bin).
+# deploy/install.sh on the VM downloads it. The Camoufox browser (1.3 GB) is named in deploy/browser.env and kept as our own
+# copy in the release "browser-<version>", uploaded once per version. A pair that fails deploy/smoke.mjs is not published.
+# A pull request builds and checks the pair without publishing.
 
 on:
   push:
     branches: [main, develop]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -32,10 +34,33 @@ jobs:
       - name: Install production dependencies
         run: CAMOFOX_SKIP_DOWNLOAD=1 npm ci --omit=dev
 
+      - name: Get the browser
+        run: |
+          set -eu
+          . deploy/browser.env
+          name=$BROWSER_VERSION-$BROWSER_RELEASE
+          zip=$RUNNER_TEMP/$BROWSER_ASSET
+          curl -fsSL --retry 5 -o "$zip" "https://github.com/$GITHUB_REPOSITORY/releases/download/browser-$name/$BROWSER_ASSET" ||
+            curl -fsSL --retry 5 -o "$zip" "https://github.com/daijro/camoufox/releases/download/v$name/$BROWSER_ASSET"
+          echo "$BROWSER_SHA256  $zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/browser"
+          unzip -q "$zip" -d "$RUNNER_TEMP/browser"
+          chmod -R 755 "$RUNNER_TEMP/browser"
+          [ -e "$RUNNER_TEMP/browser/camoufox-bin" ] || ln -s camoucat-bin "$RUNNER_TEMP/browser/camoufox-bin"
+          printf '{"version":"%s","release":"%s"}' "$BROWSER_VERSION" "$BROWSER_RELEASE" > "$RUNNER_TEMP/browser/version.json"
+
+      - name: Check the server with the browser
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libxt6t64 libx11-xcb1
+          # Ubuntu 24.04 runners forbid the user namespaces of the Firefox sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          CAMOUFOX_INSTALL_DIR=$RUNNER_TEMP/browser CAMOFOX_USER_DATA_DIR=$RUNNER_TEMP/profile node deploy/smoke.mjs
+
       - name: Pack
         run: |
           set -eu
-          echo "${GITHUB_REF_NAME}-${GITHUB_SHA}" > VERSION
+          echo "${GITHUB_REF_NAME//\//-}-${GITHUB_SHA}" > VERSION
           tar --exclude=.git --exclude=.github --exclude=tests --exclude='*.png' -czf /tmp/camofox-vm.tar.gz .
           mkdir out
           mv /tmp/camofox-vm.tar.gz out/
@@ -43,7 +68,21 @@ jobs:
           cp deploy/hermes-camofox deploy/install.sh out/
           ls -l out
 
+      - name: Keep our copy of the browser
+        if: github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'develop')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          . deploy/browser.env
+          tag=browser-$BROWSER_VERSION-$BROWSER_RELEASE
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "$tag" --notes "Unchanged copy of $BROWSER_ASSET from daijro/camoufox, sha256 $BROWSER_SHA256."
+          gh release view "$tag" --json assets -q '.assets[].name' | grep -qxF "$BROWSER_ASSET" ||
+            gh release upload "$tag" "$RUNNER_TEMP/$BROWSER_ASSET"
+
       - name: Publish release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
