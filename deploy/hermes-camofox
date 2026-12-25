@@ -5,6 +5,13 @@
 cd /opt/camofox
 # The upload route only takes files from here (CAMOFOX_UPLOADS_DIR default); a missing dir fails every upload.
 mkdir -p /home/ubuntu/.camofox/uploads
+# Only the browser this build was released with (deploy/browser.env). Without the check camoufox-js would download one itself.
+. deploy/browser.env
+export CAMOUFOX_INSTALL_DIR=/opt/camoufox/$BROWSER_VERSION-$BROWSER_RELEASE
+if [ ! -f "$CAMOUFOX_INSTALL_DIR/version.json" ]; then
+  echo "browser $CAMOUFOX_INSTALL_DIR is missing; see journalctl -u hermes-camofox-update" >&2
+  sleep 30; exit 1
+fi
 while :; do
   envf=$(ls -t /tmp/hermes-bot-desktop/*/env 2>/dev/null | head -1 || true)
   if [ -n "$envf" ] && grep -q '^DISPLAY=' "$envf"; then
